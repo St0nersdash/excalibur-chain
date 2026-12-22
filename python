@@ -1,0 +1,29 @@
+import hashlib
+import json
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+def audit_ledger(records: list[dict], expected_genesis_hash: str | None = None) -> dict:
+    if not records:
+        return {"ok": False, "error": "empty_ledger"}
+
+    prev_hash = "0" * 64
+    for idx, rec in enumerate(records):
+        expected_prev = rec.get("prev_hash")
+        if expected_prev != prev_hash:
+            return {"ok": False, "index": idx, "error": "prev_hash_mismatch"}
+
+        body = {k: v for k, v in rec.items() if k != "hash"}
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        computed = sha256_hex(canonical)
+
+        if rec.get("hash") != computed:
+            return {"ok": False, "index": idx, "error": "payload_hash_mismatch"}
+
+        if idx == 0 and expected_genesis_hash and computed != expected_genesis_hash:
+            return {"ok": False, "index": 0, "error": "genesis_mismatch"}
+
+        prev_hash = computed
+
+    return {"ok": True, "count": len(records), "tip_hash": prev_hash}
